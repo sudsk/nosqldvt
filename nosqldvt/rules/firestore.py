@@ -1,6 +1,6 @@
-"""Compat level: scan the *source* for data Firestore with MongoDB compatibility will reject.
+"""Firestore with MongoDB compatibility: data the target will reject.
 
-Run it before migrating (target not required to contain data) to predict
+Used by the compat level to scan the source before migrating and predict
 Dead Letter Queue entries. Limits checked (Firestore quotas & limits page):
 
   * _id must be ObjectId, String, 32/64-bit integer, Double or Binary
@@ -17,17 +17,13 @@ two deprecated types cannot be detected client-side.
 
 from __future__ import annotations
 
-import math
 import re
 import uuid
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, Iterator, Mapping, Tuple
 
 import bson
 from bson import Binary, DBRef, Code, Int64, ObjectId
 
-from ..normalize import display
-from ..results import ERROR, FAIL, PASS, Result
-from . import Context
 
 MAX_ID_BYTES = 1500
 MAX_DOC_BYTES = 16 * 1024 * 1024
@@ -49,45 +45,6 @@ CHECKS = (
 _UNSUPPORTED = {"DBRef": DBRef, "Code": Code}
 
 
-def run(ctx: Context) -> List[Result]:
-    name = ctx.spec.name
-    cfg = ctx.settings.get("compat", {}) or {}
-    max_details = int(cfg.get("max_violation_details", 100))
-    unsupported = tuple(_UNSUPPORTED[t] for t in cfg.get("unsupported_types", ["DBRef"]) if t in _UNSUPPORTED)
-
-    counts: Dict[str, int] = {c: 0 for c in CHECKS}
-    examples: Dict[str, List[Dict[str, str]]] = {c: [] for c in CHECKS}
-    scanned = 0
-    try:
-        for doc in _iterate(ctx, cfg):
-            scanned += 1
-            for check, where in _violations(doc, unsupported):
-                counts[check] += 1
-                if len(examples[check]) < max_details:
-                    examples[check].append({"_id": display(doc.get("_id")), "where": where})
-    except Exception as exc:  # noqa: BLE001
-        return [Result(name, "compat", "scan", ERROR, detail={"error": str(exc), "scanned_before_error": scanned})]
-
-    results = [Result(name, "compat", "scanned", PASS, source_value=str(scanned))]
-    for check in CHECKS:
-        n = counts[check]
-        results.append(Result(name, "compat", check, FAIL if n else PASS, source_value=str(n),
-                              detail={"examples": examples[check]} if n else None))
-    return results
-
-
-def _iterate(ctx: Context, cfg: Dict[str, Any]):
-    rate = cfg.get("sample_rate")
-    if rate:
-        count = ctx.source.count_documents(ctx.filter)
-        size = max(1, math.ceil(count * float(rate))) if count else 0
-        if not size:
-            return iter(())
-        pipeline: List[Dict[str, Any]] = ([{"$match": ctx.filter}] if ctx.filter else []) + [{"$sample": {"size": size}}]
-        return ctx.source.aggregate(pipeline, allowDiskUse=True)
-    return ctx.source.find(ctx.filter)
-
-
 def _id_ok(value: Any, top: bool = True) -> bool:
     if isinstance(value, bool):
         return False
@@ -96,6 +53,12 @@ def _id_ok(value: Any, top: bool = True) -> bool:
     if isinstance(value, Mapping) and top:
         return all(_id_ok(v, top=False) or (isinstance(v, list) and all(_id_ok(x, top=False) for x in v)) for v in value.values())
     return False
+
+
+def violations(doc: Mapping[str, Any], cfg: Dict[str, Any]) -> Iterator[Tuple[str, str]]:
+    """Yield (check, where) for every rule the record breaks."""
+    unsupported = tuple(_UNSUPPORTED[t] for t in cfg.get("unsupported_types", ["DBRef"]) if t in _UNSUPPORTED)
+    yield from _violations(doc, unsupported)
 
 
 def _violations(doc: Mapping[str, Any], unsupported: tuple):

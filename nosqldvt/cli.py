@@ -1,4 +1,4 @@
-"""docval command line interface."""
+"""nosqldvt command line interface."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ def _csv(value: Optional[str]) -> Optional[List[str]]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="docval", description="Validate a MongoDB -> Firestore (MongoDB compatibility) migration.")
-    parser.add_argument("--version", action="version", version=f"docval {__version__}")
+    parser = argparse.ArgumentParser(prog="nosqldvt", description="Validate NoSQL -> Google Cloud database migrations (DVT-style).")
+    parser.add_argument("--version", action="version", version=f"nosqldvt {__version__}")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     sub = parser.add_subparsers(dest="command", required=True)
 

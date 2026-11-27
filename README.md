@@ -1,27 +1,75 @@
-# docval
+# nosqldvt
 
-Post-migration data validation for **MongoDB → Firestore with MongoDB
-compatibility** on Google Cloud.
+DVT-style data validation for **NoSQL → Google Cloud** database migrations.
 
-docval complements Google's
-[Data Validation Tool (DVT)](https://github.com/GoogleCloudPlatform/professional-services-data-validator):
-DVT covers migrations into BigQuery, Cloud SQL, AlloyDB and Spanner, but not
-document databases. docval covers that gap, with the same validation levels
-(table, column, row hash) adapted for documents.
+Google's [Data Validation Tool (DVT)](https://github.com/GoogleCloudPlatform/professional-services-data-validator)
+validates migrations between SQL engines (Oracle, SQL Server, Teradata,
+Snowflake, Redshift, ...) and BigQuery, Cloud SQL, AlloyDB and Spanner. None of
+its connectors is a NoSQL database, so a migration from MongoDB, Cassandra,
+DynamoDB or similar onto GCP has no DVT coverage, even when the GCP target
+(such as Spanner) is one DVT supports. nosqldvt fills that gap with the same
+validation levels (table, column, row hash) adapted for non-relational data.
 
-## Why DVT doesn't cover this
+## Supported migration paths
 
-DVT is built on Ibis and targets SQL engines and files. It has no MongoDB or
-Firestore connector, and its row-hash model assumes flat, typed columns. Google's
-Mongo → Firestore migration path (Datastream → GCS → Dataflow) tells you to
-monitor the stream and inspect the dead-letter queue, but offers no
-source-vs-target data comparison. docval provides it.
+| Source | GCP target | Status |
+|---|---|---|
+| MongoDB (self-managed, Atlas, Mongo-API services) | Firestore with MongoDB compatibility | ✅ supported |
+| Apache Cassandra / DataStax / ScyllaDB | Spanner (Cassandra endpoint) | planned |
+| CockroachDB | Spanner (PostgreSQL dialect) | planned |
+| Amazon DynamoDB | Bigtable / Spanner / Firestore | planned |
+
+HBase → Bigtable and Cassandra → Bigtable are out of scope: Google and the
+Cassandra Data Migrator already ship validation tools for those paths.
+
+### Why DVT doesn't cover these
+
+DVT is built on Ibis and targets SQL engines and files; its row-hash model
+assumes flat, typed columns. Google's NoSQL migration paths (for example
+Datastream → GCS → Dataflow for MongoDB → Firestore) tell you to monitor the
+pipeline and inspect the dead-letter queue, but offer no source-vs-target data
+comparison. nosqldvt provides it.
+
+## Architecture
+
+```
+            +-------------------+        +-------------------+
+ config --> | runner            | -----> | validators        |  compat | collection | aggregate | document
+            +-------------------+        +---------+---------+
+                                                   |  Connector interface (scan, sample, fetch by key,
+                                                   |  count, indexes*, field_stats*, type_distribution*)
+                              +--------------------+--------------------+
+                              |                                         |
+                     source connector                          target connector
+                  (mongodb, cassandra*, ...)              (firestore, spanner*, ...)
+```
+
+* **Connectors** (`nosqldvt/connectors/`) wrap a database behind a small
+  interface. Records are plain Python mappings; primary keys can be scalars or
+  tuples (composite keys). Optional capabilities (indexes, server-side field
+  stats, type distribution) can be left out; those checks are then reported as
+  skipped (`info`) rather than failing.
+* **Validators** (`nosqldvt/validators/`) only use the connector interface, so
+  every level works for every pair.
+* **Compat rules** (`nosqldvt/rules/`) hold each GCP target's limits and are
+  selected by the target connector type.
+* **Canonical hashing** (`nosqldvt/normalize.py`) makes record comparison
+  independent of field order and (optionally) numeric width.
+
+### Adding a migration path
+
+1. Implement `nosqldvt.connectors.base.Connector` for the new source and/or
+   target (required: `list_collections`, `count`, `scan`, `sample`, `fetch`,
+   `scan_keys`, `key`).
+2. Register it in `nosqldvt.connectors.REGISTRY` under its config `type`.
+3. Optionally add the target's limits as a module in `nosqldvt/rules/`.
+4. Add tests (see `tests/test_connectors.py` for a minimal in-memory connector).
 
 ## Validation levels
 
 | Level | DVT equivalent | What it checks | Cost on target |
 |---|---|---|---|
-| `compat` | — | Source-only scan for data Firestore will reject: `_id` type and size, field-name rules (`""`, `__x__`, >1,500 bytes), nesting depth > 20, document > 16 MiB, DBRef/DBPointer | none |
+| `compat` | — | Source-only scan for data the target will reject. Firestore: `_id` type and size, field-name rules (`""`, `__x__`, >1,500 bytes), nesting depth > 20, document > 16 MiB, DBRef/DBPointer | none |
 | `collection` | table | Document count (with optional filter) and index definitions (keys, unique, sparse, partial, TTL) | count |
 | `aggregate` | column | Per field path: exists, nulls, min, max, sum (scalars), BSON type distribution | aggregation scan |
 | `document` | row hash | Every (or a sampled) source document hashed and compared with the target document of the same `_id`; reports mismatches with field-level diffs, missing and extra documents | 1 read per document |
@@ -29,7 +77,7 @@ source-vs-target data comparison. docval provides it.
 ### How document comparison works
 
 * The source is streamed once (or `$sample`d). For each batch, the target is
-  queried with `{_id: {$in: [...]}}`, so docval relies on no target-side sort
+  queried with `{_id: {$in: [...]}}`, so nosqldvt relies on no target-side sort
   order or `_id` range semantics. Mixed `_id` types work.
 * Each document is turned into a canonical form and hashed (BLAKE2b).
   * **Field order is ignored.** MongoDB preserves insertion order; a migration
@@ -50,8 +98,8 @@ source-vs-target data comparison. docval provides it.
 ## Install
 
 ```bash
-pip install "git+https://github.com/sudsk/docval.git"            # core
-pip install "docval[all] @ git+https://github.com/sudsk/docval.git"  # + BigQuery output, gs:// DLQ
+pip install "git+https://github.com/sudsk/nosqldvt.git"            # core
+pip install "nosqldvt[all] @ git+https://github.com/sudsk/nosqldvt.git"  # + BigQuery output, gs:// DLQ
 ```
 
 Python 3.9+, pymongo 4.7+. Firestore with MongoDB compatibility supports the
@@ -60,12 +108,12 @@ Python driver 4.x and 3.12+, and OIDC auth from Google Cloud from 4.7.
 ## Quick start
 
 ```bash
-docval init -o docval.yaml       # write an example config
+nosqldvt init -o nosqldvt.yaml       # write an example config
 export SOURCE_MONGO_URI='mongodb://user:pass@mongo-host:27017/?authSource=admin'
 export FIRESTORE_MONGO_URI='mongodb://USER:PASS@UID.LOCATION.firestore.goog:443/DATABASE?loadBalanced=true&tls=true&authMechanism=SCRAM-SHA-256&retryWrites=false'
-docval check-config -c docval.yaml
-docval run -c docval.yaml
-docval run -c docval.yaml --collections orders --levels collection,document
+nosqldvt check-config -c nosqldvt.yaml
+nosqldvt run -c nosqldvt.yaml
+nosqldvt run -c nosqldvt.yaml --collections orders --levels collection,document
 ```
 
 Exit code is `0` when everything passes, `1` on any failure or error
@@ -84,11 +132,11 @@ console; the above shows the shape.
 
 ## Configuration
 
-See `docval init` for a commented example. Highlights:
+See `nosqldvt init` for a commented example. Highlights:
 
 ```yaml
-source: {name: mongo-prod, uri: ${SOURCE_MONGO_URI}, database: shop}
-target: {name: firestore,  uri: ${FIRESTORE_MONGO_URI}}   # database defaults to source's
+source: {type: mongodb,   name: mongo-prod, uri: ${SOURCE_MONGO_URI}, database: shop}
+target: {type: firestore, name: firestore,  uri: ${FIRESTORE_MONGO_URI}}   # database defaults to source's
 
 defaults:
   levels: [collection, aggregate, document]
@@ -127,7 +175,7 @@ output:
   - type: csv
     path: results.csv
   - type: bigquery
-    table: my-project.docval.results    # created (partitioned on run_ts) if missing
+    table: my-project.nosqldvt.results    # created (partitioned on run_ts) if missing
 ```
 
 `${VAR}` and `${VAR:-default}` are expanded from the environment.
@@ -143,8 +191,8 @@ difference, status, detail`. Status is one of `pass`, `fail`, `warn`, `error`.
 ```sql
 -- latest run, problems only
 SELECT collection, validation_type, check, field, source_value, target_value, difference, detail
-FROM `my-project.docval.results`
-WHERE run_id = (SELECT run_id FROM `my-project.docval.results` ORDER BY run_ts DESC LIMIT 1)
+FROM `my-project.nosqldvt.results`
+WHERE run_id = (SELECT run_id FROM `my-project.nosqldvt.results` ORDER BY run_ts DESC LIMIT 1)
   AND status != 'pass'
 ORDER BY collection, validation_type, check;
 ```
@@ -181,6 +229,9 @@ ORDER BY collection, validation_type, check;
 
 ## Roadmap
 
+* Connectors: Cassandra → Spanner, CockroachDB → Spanner (PostgreSQL dialect),
+  DynamoDB → Bigtable / Spanner / Firestore, with a logical type mapping so the
+  aggregate type check compares like with like across engines.
 * Beam/Dataflow runner (Python) for very large collections, partitioning the
   source by `_id` ranges.
 * Bucketed (Merkle-style) comparison to localise differences without reading

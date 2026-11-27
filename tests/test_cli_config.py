@@ -3,10 +3,10 @@ import json
 import pytest
 import yaml
 
-from docval.cli import main
-from docval.config import ConfigError, EXAMPLE_CONFIG, load_config_dict
-from docval.results import Result, RunSummary
-from docval.writers import CsvWriter, JsonlWriter
+from nosqldvt.cli import main
+from nosqldvt.config import ConfigError, EXAMPLE_CONFIG, load_config_dict
+from nosqldvt.results import Result, RunSummary
+from nosqldvt.writers import CsvWriter, JsonlWriter
 import datetime as dt
 
 
@@ -49,7 +49,7 @@ def test_bad_level_rejected():
 
 
 def test_cli_init_and_check(tmp_path, monkeypatch, capsys):
-    path = tmp_path / "docval.yaml"
+    path = tmp_path / "nosqldvt.yaml"
     assert main(["init", "-o", str(path)]) == 0
     monkeypatch.setenv("SOURCE_MONGO_URI", "mongodb://a")
     monkeypatch.setenv("FIRESTORE_MONGO_URI", "mongodb://b")

@@ -101,6 +101,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 class Endpoint:
     name: str
     uri: str
+    type: str = "mongodb"
     database: Optional[str] = None
     options: Dict[str, Any] = field(default_factory=dict)
 
@@ -164,12 +165,13 @@ def _validate_settings(settings: Dict[str, Any], where: str) -> None:
         raise ConfigError(f"{where}: document.batch_size and document.workers must be >= 1")
 
 
-def _endpoint(raw: Dict[str, Any], role: str, fallback_db: Optional[str] = None) -> Endpoint:
+def _endpoint(raw: Dict[str, Any], role: str, default_type: str, fallback_db: Optional[str] = None) -> Endpoint:
     if not raw or "uri" not in raw:
         raise ConfigError(f"{role}.uri is required")
     return Endpoint(
         name=raw.get("name", role),
         uri=raw["uri"],
+        type=str(raw.get("type", default_type)).lower(),
         database=raw.get("database", fallback_db),
         options=raw.get("options", {}) or {},
     )
@@ -177,8 +179,8 @@ def _endpoint(raw: Dict[str, Any], role: str, fallback_db: Optional[str] = None)
 
 def load_config_dict(raw: Dict[str, Any]) -> Config:
     raw = _expand_env(raw or {})
-    source = _endpoint(raw.get("source", {}), "source")
-    target = _endpoint(raw.get("target", {}), "target", fallback_db=source.database)
+    source = _endpoint(raw.get("source", {}), "source", "mongodb")
+    target = _endpoint(raw.get("target", {}), "target", "firestore", fallback_db=source.database)
     if not source.database:
         raise ConfigError("source.database is required")
     collections = raw.get("collections") or ["*"]
@@ -201,15 +203,18 @@ def load_config(path: str) -> Config:
 
 
 EXAMPLE_CONFIG = """\
-# docval configuration
+# nosqldvt configuration
+# Connector types: source mongodb -> target firestore (Firestore with MongoDB compatibility)
 # Values support ${ENV_VAR} and ${ENV_VAR:-default} expansion.
 
 source:
+  type: mongodb
   name: mongo-prod
   uri: ${SOURCE_MONGO_URI}
   database: shop
 
 target:
+  type: firestore
   name: firestore
   # Firestore with MongoDB compatibility connection string, e.g.
   # mongodb://USER:PASS@UID.LOCATION.firestore.goog:443/DATABASE?loadBalanced=true&tls=true&authMechanism=SCRAM-SHA-256&retryWrites=false
@@ -250,5 +255,5 @@ output:
   # - type: csv
   #   path: results.csv
   # - type: bigquery
-  #   table: my-project.docval.results
+  #   table: my-project.nosqldvt.results
 """

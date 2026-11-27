@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "docval"
+name = "nosqldvt"
 version = "0.1.0"
-description = "Post-migration data validation for MongoDB to Firestore with MongoDB compatibility (Google Cloud)"
+description = "DVT-style data validation for NoSQL to Google Cloud database migrations (MongoDB to Firestore first)"
 readme = "README.md"
 requires-python = ">=3.9"
 authors = [{ name = "Suds Kumar" }]
@@ -21,10 +21,10 @@ all = ["google-cloud-bigquery>=3.0", "google-cloud-storage>=2.0"]
 dev = ["pytest>=7", "mongomock>=4.1"]
 
 [project.scripts]
-docval = "docval.cli:main"
+nosqldvt = "nosqldvt.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["docval*"]
+include = ["nosqldvt*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

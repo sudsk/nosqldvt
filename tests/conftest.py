@@ -17,7 +17,7 @@ from bson import Binary, Code, DBRef, Decimal128, Int64, MaxKey, MinKey, ObjectI
 mongomock = pytest.importorskip("mongomock")
 from mongomock import aggregate as _mm_agg  # noqa: E402
 
-from docval.config import load_config_dict  # noqa: E402
+from nosqldvt.config import load_config_dict  # noqa: E402
 
 
 def _bson_type_name(value) -> str:
@@ -80,12 +80,17 @@ _mm_agg._Parser.parse = _parse_with_type
 
 
 def mock_factory():
+    """Connector factory backed by one mongomock client per endpoint name."""
+    from nosqldvt.connectors import REGISTRY
+
     clients = {}
 
     def factory(endpoint):
         if endpoint.name not in clients:
             clients[endpoint.name] = mongomock.MongoClient(f"mongodb://{endpoint.name}")
-        return clients[endpoint.name]
+        connector = REGISTRY[endpoint.type](endpoint, client=clients[endpoint.name])
+        connector.close = lambda: None  # keep the in-memory data between runs
+        return connector
 
     return factory
 
@@ -106,6 +111,6 @@ def env():
         return load_config_dict(raw)
 
     cfg = build()
-    src_db = factory(cfg.source)["shop"]
-    tgt_db = factory(cfg.target)["shop"]
+    src_db = factory(cfg.source).db
+    tgt_db = factory(cfg.target).db
     return build, src_db, tgt_db, factory

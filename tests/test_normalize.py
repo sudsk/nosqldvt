@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from bson import Decimal128, Int64, ObjectId
 
-from docval.normalize import canonical, doc_hash, field_diffs, id_key, numbers_close, remove_fields
+from nosqldvt.normalize import canonical, doc_hash, field_diffs, id_key, numbers_close, remove_fields
 
 
 def test_field_order_does_not_matter():

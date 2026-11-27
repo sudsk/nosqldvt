@@ -2,13 +2,13 @@
 
 Google's Mongo -> Firestore migration (Datastream -> GCS -> Dataflow) writes
 records it could not apply under a DLQ path as timestamped folders of JSON
-records. docval reads every *.json / *.jsonl file under that path (local
+records. nosqldvt reads every *.json / *.jsonl file under that path (local
 directory or gs://) and extracts each record's _id so that documents missing
 from the target because of a known DLQ entry are reported as `known_dlq`
 instead of unexplained `missing_in_target`.
 
 The record layout is not formally documented, so the _id location is
-configurable (`id_field`, dotted path). With id_field: auto, docval tries a
+configurable (`id_field`, dotted path). With id_field: auto, nosqldvt tries a
 few common locations and finally searches the record for the first `_id` key.
 """
 
@@ -23,7 +23,7 @@ from bson import json_util
 
 from .normalize import id_key
 
-log = logging.getLogger("docval.dlq")
+log = logging.getLogger("nosqldvt.dlq")
 
 _AUTO_PATHS = ("_id", "payload._id", "document._id", "data._id", "fullDocument._id", "documentKey._id", "id")
 
@@ -49,7 +49,7 @@ def _read_texts(path: str) -> Iterator[str]:
         try:
             from google.cloud import storage
         except ImportError as exc:  # pragma: no cover
-            raise RuntimeError("gs:// DLQ paths need: pip install 'docval[gcs]'") from exc
+            raise RuntimeError("gs:// DLQ paths need: pip install 'nosqldvt[gcs]'") from exc
         bucket_name, _, prefix = path[5:].partition("/")
         client = storage.Client()
         for blob in client.list_blobs(bucket_name, prefix=prefix):

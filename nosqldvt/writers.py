@@ -41,7 +41,7 @@ class ConsoleWriter(Writer):
         widths = [max([len(h)] + [len(row[i]) for row in table]) for i, h in enumerate(headers)]
         line = "  ".join(h.ljust(w) for h, w in zip(headers, widths))
         out = self.stream
-        out.write(f"\ndocval run {summary.run_id}\n")
+        out.write(f"\nnosqldvt run {summary.run_id}\n")
         out.write(line + "\n" + "  ".join("-" * w for w in widths) + "\n")
         for row in table:
             out.write("  ".join(c.ljust(w) for c, w in zip(row, widths)) + "\n")
@@ -99,7 +99,7 @@ class BigQueryWriter(Writer):
         try:
             from google.cloud import bigquery
         except ImportError as exc:  # pragma: no cover
-            raise RuntimeError("BigQuery output needs: pip install 'docval[bigquery]'") from exc
+            raise RuntimeError("BigQuery output needs: pip install 'nosqldvt[bigquery]'") from exc
 
         client = bigquery.Client(project=self.project, location=self.location)
         schema = [bigquery.SchemaField(n, t) for n, t in BIGQUERY_SCHEMA]
