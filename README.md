@@ -1,21 +1,21 @@
 # docval
 
-Data validation for document database migrations, in the spirit of Google's
-[Data Validation Tool (DVT)](https://github.com/GoogleCloudPlatform/professional-services-data-validator)
-but built for the MongoDB wire protocol.
+Post-migration data validation for **MongoDB → Firestore with MongoDB
+compatibility** on Google Cloud.
 
-The first supported path is **MongoDB → Firestore with MongoDB compatibility**.
-Because docval only uses standard MongoDB driver calls (`pymongo`), it also
-works for any MongoDB-compatible source or target (Atlas, DocumentDB,
-Cosmos DB for MongoDB, self-managed MongoDB).
+docval complements Google's
+[Data Validation Tool (DVT)](https://github.com/GoogleCloudPlatform/professional-services-data-validator):
+DVT covers migrations into BigQuery, Cloud SQL, AlloyDB and Spanner, but not
+document databases. docval covers that gap, with the same validation levels
+(table, column, row hash) adapted for documents.
 
-## Why not DVT?
+## Why DVT doesn't cover this
 
 DVT is built on Ibis and targets SQL engines and files. It has no MongoDB or
 Firestore connector, and its row-hash model assumes flat, typed columns. Google's
 Mongo → Firestore migration path (Datastream → GCS → Dataflow) tells you to
 monitor the stream and inspect the dead-letter queue, but offers no
-source-vs-target data comparison. docval fills that gap.
+source-vs-target data comparison. docval provides it.
 
 ## Validation levels
 

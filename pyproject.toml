@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "docval"
 version = "0.1.0"
-description = "Data validation for document database migrations (MongoDB -> Firestore with MongoDB compatibility)"
+description = "Post-migration data validation for MongoDB to Firestore with MongoDB compatibility (Google Cloud)"
 readme = "README.md"
 requires-python = ">=3.9"
 authors = [{ name = "Suds Kumar" }]
