@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docval"
+version = "0.1.0"
+description = "Data validation for document database migrations (MongoDB -> Firestore with MongoDB compatibility)"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "Suds Kumar" }]
+dependencies = [
+    "pymongo>=4.7,<5",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+bigquery = ["google-cloud-bigquery>=3.0"]
+gcs = ["google-cloud-storage>=2.0"]
+all = ["google-cloud-bigquery>=3.0", "google-cloud-storage>=2.0"]
+dev = ["pytest>=7", "mongomock>=4.1"]
+
+[project.scripts]
+docval = "docval.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["docval*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
