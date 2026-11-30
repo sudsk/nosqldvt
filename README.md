@@ -102,7 +102,7 @@ pip install "git+https://github.com/sudsk/nosqldvt.git"            # core
 pip install "nosqldvt[all] @ git+https://github.com/sudsk/nosqldvt.git"  # + BigQuery output, gs:// DLQ
 ```
 
-Python 3.9+, pymongo 4.7+. Firestore with MongoDB compatibility supports the
+Python 3.11+, pymongo 4.7+. Firestore with MongoDB compatibility supports the
 Python driver 4.x and 3.12+, and OIDC auth from Google Cloud from 4.7.
 
 ## Quick start

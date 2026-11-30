@@ -10,11 +10,12 @@ jobs:
   unit:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.13"]
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
@@ -37,8 +38,8 @@ jobs:
       NOSQLDVT_IT_TARGET_URI: mongodb://localhost:27018/nosqldvt_it_tgt
       NOSQLDVT_IT_TARGET_TYPE: firestore
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
@@ -65,9 +66,9 @@ jobs:
       - name: Check secret
         if: env.NOSQLDVT_IT_TARGET_URI == ''
         run: echo "::warning::FIRESTORE_MONGO_URI secret not set; skipping Firestore integration tests"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: env.NOSQLDVT_IT_TARGET_URI != ''
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: env.NOSQLDVT_IT_TARGET_URI != ''
         with:
           python-version: "3.12"

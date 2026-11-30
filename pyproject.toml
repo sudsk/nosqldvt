@@ -7,7 +7,7 @@ name = "nosqldvt"
 version = "0.1.0"
 description = "DVT-style data validation for NoSQL to Google Cloud database migrations (MongoDB to Firestore first)"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 authors = [{ name = "Suds Kumar" }]
 dependencies = [
     "pymongo>=4.7,<5",
