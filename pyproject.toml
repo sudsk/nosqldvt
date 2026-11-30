@@ -28,3 +28,4 @@ include = ["nosqldvt*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: needs real databases (NOSQLDVT_IT_SOURCE_URI / NOSQLDVT_IT_TARGET_URI)"]

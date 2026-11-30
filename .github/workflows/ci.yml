@@ -4,9 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  test:
+  unit:
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -17,4 +18,60 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
-      - run: pytest -q
+      - run: pytest -q -m "not integration"
+
+  # Real MongoDB -> real MongoDB (stand-in for the Firestore target, using the
+  # firestore connector type so compat rules apply). Exercises the operators
+  # mongomock cannot ($type in $group, mixed-type $min/$max, Decimal128 $sum).
+  integration-mongodb:
+    runs-on: ubuntu-latest
+    services:
+      source:
+        image: mongo:7
+        ports: ["27017:27017"]
+      target:
+        image: mongo:7
+        ports: ["27018:27017"]
+    env:
+      NOSQLDVT_IT_SOURCE_URI: mongodb://localhost:27017/nosqldvt_it_src
+      NOSQLDVT_IT_TARGET_URI: mongodb://localhost:27018/nosqldvt_it_tgt
+      NOSQLDVT_IT_TARGET_TYPE: firestore
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q -m integration -rs
+
+  # Real MongoDB -> Firestore with MongoDB compatibility. Runs on demand
+  # (Actions > ci > Run workflow) and only when the FIRESTORE_MONGO_URI
+  # repository secret is set. Seeds uniquely-prefixed collections and removes
+  # them afterwards.
+  integration-firestore:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    services:
+      source:
+        image: mongo:7
+        ports: ["27017:27017"]
+    env:
+      NOSQLDVT_IT_SOURCE_URI: mongodb://localhost:27017/nosqldvt_it_src
+      NOSQLDVT_IT_TARGET_URI: ${{ secrets.FIRESTORE_MONGO_URI }}
+      NOSQLDVT_IT_TARGET_DB: ${{ vars.FIRESTORE_DATABASE }}
+      NOSQLDVT_IT_TARGET_TYPE: firestore
+      NOSQLDVT_IT_N: "100"
+    steps:
+      - name: Check secret
+        if: env.NOSQLDVT_IT_TARGET_URI == ''
+        run: echo "::warning::FIRESTORE_MONGO_URI secret not set; skipping Firestore integration tests"
+      - uses: actions/checkout@v4
+        if: env.NOSQLDVT_IT_TARGET_URI != ''
+      - uses: actions/setup-python@v5
+        if: env.NOSQLDVT_IT_TARGET_URI != ''
+        with:
+          python-version: "3.12"
+      - if: env.NOSQLDVT_IT_TARGET_URI != ''
+        run: pip install -e ".[dev]"
+      - if: env.NOSQLDVT_IT_TARGET_URI != ''
+        run: pytest -q -m integration -rs

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from typing import List, Optional
 
@@ -35,6 +36,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_check = sub.add_parser("check-config", help="validate a config file and list resolved settings")
     p_check.add_argument("-c", "--config", required=True)
 
+    p_demo = sub.add_parser("demo", help="seed or clean up demo data with known differences (see nosqldvt.demo)")
+    p_demo.add_argument("action", choices=["seed", "cleanup"])
+    p_demo.add_argument("--source-uri", default=os.environ.get("NOSQLDVT_SOURCE_URI"),
+                        help="MongoDB source URI (default: $NOSQLDVT_SOURCE_URI)")
+    p_demo.add_argument("--target-uri", default=os.environ.get("NOSQLDVT_TARGET_URI"),
+                        help="target URI, e.g. Firestore with MongoDB compatibility (default: $NOSQLDVT_TARGET_URI)")
+    p_demo.add_argument("--source-db", help="source database (default: from URI, else nosqldvt_demo)")
+    p_demo.add_argument("--target-db", help="target database (default: from URI, else the source database)")
+    p_demo.add_argument("--target-type", default="firestore")
+    p_demo.add_argument("--prefix", default="nosqldvt_demo", help="collection name prefix")
+    p_demo.add_argument("-n", type=int, default=200, help="number of orders")
+    p_demo.add_argument("--config", help="also write a run config here (URIs as ${NOSQLDVT_SOURCE_URI}/${NOSQLDVT_TARGET_URI})")
+
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -42,6 +56,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         stream=sys.stderr,
     )
     logging.getLogger("pymongo").setLevel(logging.WARNING)
+
+    if args.command == "demo":
+        return _demo(args)
 
     if args.command == "init":
         if args.output:
@@ -84,6 +101,54 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
     if args.fail_on_warn and summary.counts().get("warn"):
         return 1
+    return 0
+
+
+def _db_names(args) -> tuple:
+    from pymongo.uri_parser import parse_uri
+
+    def from_uri(uri: str) -> Optional[str]:
+        try:
+            return parse_uri(uri).get("database")
+        except Exception:  # noqa: BLE001
+            return None
+
+    source_db = args.source_db or from_uri(args.source_uri) or "nosqldvt_demo"
+    target_db = args.target_db or from_uri(args.target_uri) or source_db
+    return source_db, target_db
+
+
+def _demo(args) -> int:
+    import yaml
+    from pymongo import MongoClient
+
+    from . import demo
+
+    if not args.source_uri or not args.target_uri:
+        print("demo needs --source-uri/--target-uri or NOSQLDVT_SOURCE_URI/NOSQLDVT_TARGET_URI", file=sys.stderr)
+        return 2
+    source_db, target_db = _db_names(args)
+    src = MongoClient(args.source_uri, appname="nosqldvt-demo")[source_db]
+    tgt = MongoClient(args.target_uri, appname="nosqldvt-demo", retryWrites=False)[target_db]
+    seeded = demo.Seeded(prefix=args.prefix, n=args.n, orders=f"{args.prefix}_orders",
+                         customers=f"{args.prefix}_customers", legacy=f"{args.prefix}_legacy",
+                         dlq_path=os.path.abspath(f"{args.prefix}_dlq"))
+    if args.action == "cleanup":
+        demo.cleanup(src, tgt, seeded)
+        print(f"removed {args.prefix}_* collections from {source_db} and {target_db}")
+        return 0
+
+    seeded = demo.seed(src, tgt, prefix=args.prefix, n=args.n)
+    print(f"seeded {seeded.orders}, {seeded.customers}, {seeded.legacy} (source db {source_db}, target db {target_db})")
+    for note in seeded.notes:
+        print(f"note: {note}")
+    print(f"expected for {seeded.orders}: {seeded.expected_orders}")
+    if args.config:
+        cfg = demo.config_dict(seeded, "${NOSQLDVT_SOURCE_URI}", source_db, "${NOSQLDVT_TARGET_URI}", target_db,
+                               args.target_type)
+        with open(args.config, "w", encoding="utf-8") as fh:
+            yaml.safe_dump(cfg, fh, sort_keys=False)
+        print(f"wrote {args.config}; run: nosqldvt run -c {args.config}")
     return 0
 
 

@@ -238,9 +238,53 @@ ORDER BY collection, validation_type, check;
   every document on both sides.
 * Cloud Run job packaging and a Looker Studio template over the BigQuery results.
 
-## Development
+## Testing
+
+Three layers:
+
+| Layer | Databases | When | Command |
+|---|---|---|---|
+| Unit | mongomock (in-memory) | every push | `pytest -m "not integration"` |
+| Integration (MongoDB) | real MongoDB → real MongoDB (stand-in target) | every push, GitHub Actions service containers | `pytest -m integration` |
+| Integration (Firestore) | real MongoDB → Firestore with MongoDB compatibility | on demand | `pytest -m integration` |
+
+There is no local emulator for Firestore with MongoDB compatibility (the
+gcloud Firestore emulator covers Native and Datastore mode only), so the
+Firestore layer runs against a dev database. A sandbox project's free-tier
+database is enough: a run seeds a few hundred documents and removes them.
+
+The integration suite seeds uniquely-prefixed collections with **known
+defects** (one changed field, one missing document, one missing document that
+is in a simulated DLQ, one extra document) plus differences that must *not* be
+reported (field order, int32 vs int64, an excluded field), then asserts that
+nosqldvt reports exactly the defects. Any `error` row fails the suite: on
+Firestore that means an operator nosqldvt uses is unsupported.
 
 ```bash
 pip install -e ".[dev]"
-pytest
+
+# unit
+pytest -m "not integration"
+
+# integration: local MongoDB source -> Firestore target
+docker run -d -p 27017:27017 mongo:7
+export NOSQLDVT_IT_SOURCE_URI='mongodb://localhost:27017/nosqldvt_it'
+export NOSQLDVT_IT_TARGET_URI='mongodb://USER:PASS@UID.LOCATION.firestore.goog:443/DATABASE?loadBalanced=true&tls=true&authMechanism=SCRAM-SHA-256&retryWrites=false'
+pytest -m integration -rs           # NOSQLDVT_IT_KEEP=1 keeps the data for inspection
+```
+
+In GitHub Actions, set the repository secret `FIRESTORE_MONGO_URI` (and,
+if the database name is not in the URI, the variable `FIRESTORE_DATABASE`),
+then run the `ci` workflow manually to execute the Firestore job.
+
+### Demo data
+
+The same seeded scenario is available as a CLI, which is handy for showing
+the tool to a client:
+
+```bash
+export NOSQLDVT_SOURCE_URI=...  NOSQLDVT_TARGET_URI=...
+nosqldvt demo seed --config demo.yaml     # seeds nosqldvt_demo_* collections, writes a run config
+nosqldvt run -c demo.yaml                 # reports exactly the injected defects
+nosqldvt demo cleanup
 ```
